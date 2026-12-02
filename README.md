@@ -73,6 +73,10 @@ several thousand simulated games. Lower the `N_*_GAMES` constants in the first c
 The notebook writes the Kaggle bundle to `build/submission.tar.gz` (git-ignored). Upload it on the competition page under
 *Submit Agent*.
 
+For Assignment 2, run `jupyter notebook assignment2_solution.ipynb` with the competition files in `data/`.
+The notebook compares a tactical policy and a deck variant in best-of-three matches and writes the selected agent to
+`build/assignment2/submission.tar.gz`. It labels runs on the simulator's demo inputs as pilot runs.
+
 ## Notes
 
 * The simulator seeds itself from hardware entropy, so simulated numbers change slightly between runs; we always report

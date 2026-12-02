@@ -19,6 +19,7 @@ import ctypes
 import json
 import re
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -317,6 +318,55 @@ def build_card_db(engine_cards: pd.DataFrame, attack_table: pd.DataFrame) -> dic
     return {"cards": cards, "attacks": attacks}
 
 
+def load_assignment2_inputs() -> tuple[list[int], dict, pd.DataFrame, str]:
+    """Use the Assignment 1 files when present, or the simulator's demo inputs."""
+    cards, attacks = load_engine_tables()
+    try:
+        deck = read_deck()
+        moves = clean_moves(load_raw_cards())
+        source = "Kaggle competition downloads"
+    except FileNotFoundError:
+        from kaggle_environments.envs.cabt.cabt import deck as demo_deck
+
+        deck = list(demo_deck)
+        moves = pd.DataFrame({
+            "is_attack": pd.Series(dtype=bool),
+            "card_id": pd.Series(dtype=int),
+            "move_name": pd.Series(dtype=str),
+            "damage_base": pd.Series(dtype=float),
+            "damage_mod": pd.Series(dtype=str),
+        })
+        source = "CABT built-in deck and engine damage (pilot only)"
+    return deck, build_card_db(cards, build_attack_table(moves, cards, attacks)), cards, source
+
+
+def exchange_energy_for_items(deck: list[int], cards: pd.DataFrame, replacements: int = 4) -> list[int]:
+    """Swap surplus Basic Energy for extra copies of existing non-ACE-SPEC Items."""
+    from src.models import CT_BASIC_ENERGY, CT_ITEM
+
+    by_id = cards.set_index("cardId")
+    counts = Counter(deck)
+    by_name = Counter(by_id.at[card_id, "name"] for card_id in deck)
+    energy = [card_id for card_id in counts if by_id.at[card_id, "cardType"] == CT_BASIC_ENERGY]
+    items = [card_id for card_id in counts if by_id.at[card_id, "cardType"] == CT_ITEM
+             and not by_id.at[card_id, "aceSpec"]]
+    if not energy or sum(counts[c] for c in energy) <= replacements or not items:
+        raise ValueError("The starting deck cannot support this energy-to-Item exchange")
+
+    candidate = list(deck)
+    for _ in range(replacements):
+        eligible = [card_id for card_id in items if by_name[by_id.at[card_id, "name"]] < 4]
+        if not eligible:
+            raise ValueError("The deck has too few eligible Item copies for the exchange")
+        remove = max(energy, key=counts.get)
+        add = min(eligible, key=lambda c: (by_name[by_id.at[c, "name"]], c))
+        candidate.remove(remove)
+        candidate.append(add)
+        counts[remove] -= 1
+        by_name[by_id.at[add, "name"]] += 1
+    return candidate
+
+
 # ---------------------------------------------------------------------------
 # Simulated games -> tabular records
 # ---------------------------------------------------------------------------
@@ -454,3 +504,20 @@ def simulate_games(agent0, agent1, n_games: int, names: tuple[str, str] = ("agen
         if verbose and (g + 1) % max(1, n_games // 5) == 0:
             print(f"  {g + 1}/{n_games} games  ({time.time() - t0:.0f}s)")
     return pd.DataFrame(all_games), pd.DataFrame(all_dec), pd.DataFrame(all_snap)
+
+
+def simulate_matches(agent, opponent, n_matches: int) -> pd.DataFrame:
+    """Run independent CABT best-of-three matches, alternating the first seat."""
+    make = import_make()
+    records = []
+    for match in range(n_matches):
+        seat = match % 2
+        pair = [opponent, agent] if seat else [agent, opponent]
+        env = make("cabt", configuration={"bo": 3})
+        env.run(pair)
+        statuses = [state.status for state in env.state]
+        if statuses != ["DONE", "DONE"] or not hasattr(env, "result"):
+            error = env.steps[0][0].get("error", "no normal match result")
+            raise RuntimeError(f"CABT match {match + 1} failed: {statuses}, {error}")
+        records.append({"seat": seat, "reward": env.state[seat].reward})
+    return pd.DataFrame.from_records(records, columns=["seat", "reward"])

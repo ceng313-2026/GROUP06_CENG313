@@ -287,8 +287,7 @@ class HeuristicPolicy(Policy):
             if t == OPT_END:
                 s = 0.0
             elif t == OPT_ATTACK:
-                dmg = self.damage(my_active, o["attackId"], opp_active) if my_active else 0
-                s = 20 + min(dmg, 300) / 10 if dmg > 0 else 10
+                s = self.attack_score(my_active, o["attackId"], opp_active)
             elif too_long:
                 s = -100.0
             elif t == OPT_EVOLVE:
@@ -306,6 +305,10 @@ class HeuristicPolicy(Policy):
                 s = -10.0
             scores.append(s)
         return [max(range(len(opts)), key=lambda i: (scores[i], -i))]
+
+    def attack_score(self, attacker, attack_id, defender) -> float:
+        dmg = self.damage(attacker, attack_id, defender) if attacker else 0
+        return 20 + min(dmg, 300) / 10 if dmg > 0 else 10.0
 
     def play_score(self, card) -> float:
         c = self.card(card["id"]) if card else {}
@@ -403,6 +406,45 @@ class HeuristicPolicy(Policy):
         order = sorted(range(len(opts)), key=lambda i: -values[i])
         k = hi if ctx in CTX_TAKE or ctx in CTX_HEAL else max(lo, min(1, hi))
         return order[:k]
+
+
+class TacticalPolicy(HeuristicPolicy):
+    """Prefer useful Energy attachments and recognize immediate knockout chances."""
+
+    name = "tactical"
+
+    def attack_score(self, attacker, attack_id, defender) -> float:
+        score = super().attack_score(attacker, attack_id, defender)
+        if attacker and defender and 0 < defender.get("hp", 0) <= self.damage(attacker, attack_id, defender):
+            # Still allow setup with higher scores before ending the turn.
+            return max(score, 54.0)
+        return score
+
+    def attach_score(self, obs, option) -> float:
+        score = super().attach_score(obs, option)
+        if option.get("inPlayArea") != AREA_ACTIVE:
+            return score
+        _, me, mine, opp = self._me(obs)
+        attacker, defender = self._active(mine), self._active(opp)
+        energy, _ = self.resolve(obs, {"area": option.get("area"), "index": option.get("index"), "playerIndex": me})
+        card = self.card(energy["id"]) if energy else {}
+        if not attacker or card.get("card_type") != CT_BASIC_ENERGY:
+            return score
+
+        attached = attacker.get("energies") or []
+        after = [*attached, card["energy_type"]]
+        ready_damage, next_damage = 0.0, 0.0
+        for attack_id in self.card(attacker["id"]).get("attacks", []):
+            cost = self.attacks[attack_id]["cost"]
+            if missing_energy(after, cost):
+                continue
+            damage = self.damage(attacker, attack_id, defender)
+            next_damage = max(next_damage, damage)
+            if not missing_energy(attached, cost):
+                ready_damage = max(ready_damage, damage)
+        if next_damage > ready_damage:
+            return max(score, 91.0 + min(next_damage - ready_damage, 300.0) / 100)
+        return score
 
 
 def load_card_db_json(path) -> dict:

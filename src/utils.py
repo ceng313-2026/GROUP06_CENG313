@@ -96,11 +96,13 @@ _DIR = _agent_dir()
 if _DIR not in sys.path:
     sys.path.insert(0, _DIR)
 
-from ptcg_policy import HeuristicPolicy as _HeuristicPolicy, load_card_db_json as _load  # noqa: E402
+import ptcg_policy as _policies  # noqa: E402
 
 with open(os.path.join(_DIR, "deck.csv")) as _f:
     _DECK = [int(x) for x in _f.read().split() if x.strip()][:60]
-_POLICY = _HeuristicPolicy(_load(os.path.join(_DIR, "card_db.json")), _DECK, seed=0)
+_POLICY = getattr(_policies, __POLICY_NAME__)(
+    _policies.load_card_db_json(os.path.join(_DIR, "card_db.json")), _DECK, **__POLICY_OPTIONS__
+)
 
 
 def agent(obs):
@@ -109,13 +111,19 @@ def agent(obs):
 
 
 def build_submission(card_db: dict, deck: list[int], out_dir: Path | str = BUILD_DIR,
-                     policy_source: Path | str = "src/models.py") -> Path:
+                     policy_source: Path | str = "src/models.py", *,
+                     policy_name: str = "HeuristicPolicy", policy_options: dict | None = None) -> Path:
     """Write main.py + ptcg_policy.py + card_db.json + deck.csv and pack them.
 
-    Only the cards in our deck are written to card_db.json (smaller bundle).
+    Keep complete records for our deck. The tactical agent also uses the
+    opposing card's weakness and resistance to estimate damage.
     Returns the path of ``submission.tar.gz`` (main.py at the top level, as
     Kaggle requires).
     """
+    if policy_name not in {"HeuristicPolicy", "TacticalPolicy"}:
+        raise ValueError(f"Unknown submission policy: {policy_name}")
+    options = {"seed": 0, **(policy_options or {})}
+    main = MAIN_PY.replace("__POLICY_NAME__", repr(policy_name)).replace("__POLICY_OPTIONS__", repr(options))
     out_dir = Path(out_dir)
     bundle = out_dir / "agent"
     if bundle.exists():
@@ -125,7 +133,11 @@ def build_submission(card_db: dict, deck: list[int], out_dir: Path | str = BUILD
     attack_ids = {str(a) for c in keep for a in card_db["cards"][c]["attacks"]}
     small_db = {"cards": {c: card_db["cards"][c] for c in keep},
                 "attacks": {a: card_db["attacks"][a] for a in attack_ids}}
-    (bundle / "main.py").write_text(MAIN_PY)
+    if policy_name == "TacticalPolicy":
+        for cid, card in card_db["cards"].items():
+            if cid not in keep:
+                small_db["cards"][cid] = {key: card.get(key) for key in ("weakness", "resistance")}
+    (bundle / "main.py").write_text(main)
     shutil.copy(policy_source, bundle / "ptcg_policy.py")
     (bundle / "card_db.json").write_text(json.dumps(small_db))
     (bundle / "deck.csv").write_text("\n".join(str(c) for c in deck) + "\n")
