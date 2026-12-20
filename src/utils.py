@@ -120,7 +120,7 @@ def build_submission(card_db: dict, deck: list[int], out_dir: Path | str = BUILD
     Returns the path of ``submission.tar.gz`` (main.py at the top level, as
     Kaggle requires).
     """
-    if policy_name not in {"HeuristicPolicy", "TacticalPolicy"}:
+    if policy_name not in {"HeuristicPolicy", "TacticalPolicy", "SearchPolicy"}:
         raise ValueError(f"Unknown submission policy: {policy_name}")
     options = {"seed": 0, **(policy_options or {})}
     main = MAIN_PY.replace("__POLICY_NAME__", repr(policy_name)).replace("__POLICY_OPTIONS__", repr(options))
@@ -133,7 +133,10 @@ def build_submission(card_db: dict, deck: list[int], out_dir: Path | str = BUILD
     attack_ids = {str(a) for c in keep for a in card_db["cards"][c]["attacks"]}
     small_db = {"cards": {c: card_db["cards"][c] for c in keep},
                 "attacks": {a: card_db["attacks"][a] for a in attack_ids}}
-    if policy_name == "TacticalPolicy":
+    if policy_name == "SearchPolicy":
+        # Reply estimates also need opposing attack costs and damage.
+        small_db = card_db
+    elif policy_name == "TacticalPolicy":
         for cid, card in card_db["cards"].items():
             if cid not in keep:
                 small_db["cards"][cid] = {key: card.get(key) for key in ("weakness", "resistance")}

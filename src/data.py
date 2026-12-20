@@ -340,30 +340,23 @@ def load_assignment2_inputs() -> tuple[list[int], dict, pd.DataFrame, str]:
     return deck, build_card_db(cards, build_attack_table(moves, cards, attacks)), cards, source
 
 
-def exchange_energy_for_items(deck: list[int], cards: pd.DataFrame, replacements: int = 4) -> list[int]:
-    """Swap surplus Basic Energy for extra copies of existing non-ACE-SPEC Items."""
-    from src.models import CT_BASIC_ENERGY, CT_ITEM
+def setup_deck(deck: list[int], cards: pd.DataFrame) -> list[int]:
+    """Increase opening Basics and search consistency in either sample deck."""
+    from src.models import CT_BASIC_ENERGY
 
-    by_id = cards.set_index("cardId")
-    counts = Counter(deck)
-    by_name = Counter(by_id.at[card_id, "name"] for card_id in deck)
-    energy = [card_id for card_id in counts if by_id.at[card_id, "cardType"] == CT_BASIC_ENERGY]
-    items = [card_id for card_id in counts if by_id.at[card_id, "cardType"] == CT_ITEM
-             and not by_id.at[card_id, "aceSpec"]]
-    if not energy or sum(counts[c] for c in energy) <= replacements or not items:
-        raise ValueError("The starting deck cannot support this energy-to-Item exchange")
-
+    table = cards.set_index("cardId")
     candidate = list(deck)
-    for _ in range(replacements):
-        eligible = [card_id for card_id in items if by_name[by_id.at[card_id, "name"]] < 4]
-        if not eligible:
-            raise ValueError("The deck has too few eligible Item copies for the exchange")
-        remove = max(energy, key=counts.get)
-        add = min(eligible, key=lambda c: (by_name[by_id.at[c, "name"]], c))
-        candidate.remove(remove)
-        candidate.append(add)
-        counts[remove] -= 1
-        by_name[by_id.at[add, "name"]] += 1
+    for name in ("Kyogre", "Ultra Ball"):
+        matches = table.index[table.name == name]
+        if len(matches) != 1 or table.at[matches[0], "aceSpec"]:
+            raise ValueError(f"Expected one non-ACE-SPEC version of {name}")
+        copies = sum(table.at[c, "name"] == name for c in candidate)
+        for _ in range(4 - copies):
+            energy = [c for c in candidate if table.at[c, "cardType"] == CT_BASIC_ENERGY]
+            if len(energy) <= 1:
+                raise ValueError("Insufficient Basic Energy for this exchange")
+            candidate.remove(Counter(energy).most_common(1)[0][0])
+            candidate.append(int(matches[0]))
     return candidate
 
 

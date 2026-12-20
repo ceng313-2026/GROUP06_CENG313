@@ -9,3 +9,6 @@ kaggle
 #   pip install --no-deps kaggle-environments==1.33.3
 jsonschema>=4.0
 requests>=2.25
+
+# Parallel CABT experiments in isolated processes
+joblib>=1.3

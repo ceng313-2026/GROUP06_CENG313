@@ -572,3 +572,75 @@ def train_value_model(snaps, features=None, test_size: float = 0.2, seed: int = 
         "auc_prize_rule": roc_auc_score(y[va], prize_rule), "log_loss_constant": log_loss(y[va], const),
     }
     return model, metrics, (tr, va)
+
+
+def value_weights(model):
+    """Fold standardization into slopes. The intercept cancels in log-odds differences."""
+    scaler, regression = model.steps[0][1], model.steps[1][1]
+    slopes = regression.coef_[0] / scaler.scale_
+    return dict(zip(VALUE_FEATURES, slopes.tolist(), strict=True))
+
+
+class SearchPolicy(TacticalPolicy):
+    """Compare Basic Energy targets by projecting an attack and a possible reply."""
+
+    name = "search"
+
+    def __init__(self, card_db, deck, *, weights, **params):
+        super().__init__(card_db, deck, **params)
+        self.weights = weights
+        self.searches = self.changes = 0
+
+    def best_damage(self, attacker, defender, extra=()):
+        energies = [*(attacker.get("energies") or []), *extra]
+        return max((self.damage(attacker, aid, defender)
+                    for aid in self.card(attacker["id"]).get("attacks", [])
+                    if aid in self.attacks and not missing_energy(energies, self.attacks[aid]["cost"])),
+                   default=0.0)
+
+    def projection(self, active, enemy, energy, on_active):
+        """Approximate change in board value, from our seat, in log odds."""
+        damage = self.best_damage(active, enemy, [energy] if on_active else [])
+        knockout = damage >= enemy["hp"]
+        reply = 0 if knockout else self.best_damage(enemy, active)
+        lost = reply >= active["hp"]
+        # A knockout removes all attached Energy. Approximate one prize per KO.
+        hp = min(damage, enemy["hp"]) - min(reply, active["hp"])
+        energy_delta = (1 + knockout * len(enemy.get("energies") or [])
+                        - lost * (len(active.get("energies") or []) + on_active))
+        changes = {
+            "diff_n_pokemon": knockout - lost,
+            "diff_prizes_left": lost - knockout,
+            "diff_hp_in_play": hp,
+            "diff_energy_in_play": energy_delta,
+            "diff_active_energy": energy_delta - int(not on_active),
+            "diff_active_hp": hp,
+        }
+        return sum(self.weights[key] * delta for key, delta in changes.items())
+
+    def main_phase(self, obs, sel):
+        default = super().main_phase(obs, sel)
+        opts = sel["option"]
+        if opts[default[0]]["type"] != OPT_ATTACH:
+            return default
+        _, _, mine, opp = self._me(obs)
+        active, enemy = self._active(mine), self._active(opp)
+        if not active or not enemy:
+            return default
+        scores = {}
+        for i, opt in enumerate(opts):
+            if opt["type"] != OPT_ATTACH or opt.get("area") != AREA_HAND:
+                continue
+            card, _ = self.resolve(obs, opt)
+            if not card or self.card(card["id"]).get("card_type") != CT_BASIC_ENERGY:
+                continue
+            energy = self.card(card["id"])["energy_type"]
+            delta = self.projection(active, enemy, energy, opt["inPlayArea"] == AREA_ACTIVE)
+            # Preserve the heuristic preference for progress toward a future attack.
+            scores[i] = delta + self.attach_score(obs, opt) / 100
+        if default[0] not in scores or len(scores) < 2:
+            return default
+        self.searches += 1
+        best = max(scores, key=lambda i: (scores[i], i == default[0]))
+        self.changes += int(best != default[0])
+        return [best]
