@@ -10,7 +10,7 @@
 
 **Kaggle competition:** <https://www.kaggle.com/competitions/the-pokemon-company-ptcg-ai-battle-challenge-playground>
 
-**Current Kaggle score:** μ = **419.9** (13 Nov 2026, 22:29 TRT; started at 600.0, leaderboard #1 ≈ 1,589). Submission 1: heuristic baseline + sample deck, screenshot in `submissions/assignment1_score.png`. The rating keeps changing as ladder games are played.
+**Assignment 1 at submission:** μ = **419.9** (13 Nov 2026, 22:29 TRT; started at 600.0, leaderboard #1 ≈ 1,589). Submission 1: heuristic baseline + sample deck, screenshot in `submissions/assignment1_score.png`. The same submission showed **347.6** on 20 December 2026. Ladder ratings change as new games are played.
 
 ## The problem in one paragraph
 
@@ -26,12 +26,12 @@ GROUP06_CENG313/
 ├── README.md
 ├── requirements.txt
 ├── .gitignore                      (excludes data/ and build/)
-├── assignment1_eda_baseline.ipynb  EDA + baseline (this assignment)
-├── assignment2_solution.ipynb      final solution (Assignment 2)
+├── assignment1_eda_baseline.ipynb  EDA + baseline
+├── assignment2_solution.ipynb      agent comparison and packaging
 ├── src/
 │   ├── __init__.py
 │   ├── data.py      card CSV loading & cleaning, engine tables, game simulation → tables
-│   ├── models.py    agents (random / first / heuristic), evaluation, Bradley–Terry, win-probability model
+│   ├── models.py    agents (random / first / heuristic / tactical / search), evaluation, Bradley–Terry, win-probability model
 │   └── utils.py     plotting, Wilson CI, Kaggle submission bundle
 ├── data/            competition data — NOT committed
 └── submissions/     Kaggle score screenshots
@@ -73,9 +73,30 @@ several thousand simulated games. Lower the `N_*_GAMES` constants in the first c
 The notebook writes the Kaggle bundle to `build/submission.tar.gz` (git-ignored). Upload it on the competition page under
 *Submit Agent*.
 
-For Assignment 2, run `jupyter notebook assignment2_solution.ipynb` with the competition files in `data/`.
-The notebook compares a tactical policy and a deck variant in best-of-three matches and writes the selected agent to
-`build/assignment2/submission.tar.gz`. It labels runs on the simulator's demo inputs as pilot runs.
+## Assignment 2
+
+Use Python 3.11.9 or newer with the dependencies above. Run `jupyter notebook assignment2_solution.ipynb` with the competition files in `data/`.
+Check that the first output says `Kaggle competition downloads`. Missing files trigger a demo run under
+`build/pilot/`. The demo deck differs from the competition deck.
+
+1. Train the Assignment 1 value model on 360 self-play games, excluding draws. Keep entire games together in the split.
+2. Compare the original policy, tactical policy, changed deck, learned search and tactical policy with the changed deck.
+   Each plays 40 development matches against the original agent. The challenger with the most wins advances.
+3. Run 100 fresh best-of-three matches per configuration, alternating seats. The test results do not change the selection.
+4. Extract the selected archive and play a smoke-test match. Only the competition run writes
+   `build/assignment2/submission.tar.gz`. Keep the archive, simulator, and competition files out of Git.
+
+The search policy estimates the attack and immediate counterattack after each legal Basic Energy attachment.
+It uses fitted logistic regression slopes and a tactical score. It does not simulate hidden cards or use
+the full SDK search tree. To reduce memory use, lower `WORKERS` from 5 to 1. To check the code, run
+`python -m unittest discover -s tests -v`.
+
+### Results on 20 December 2026
+
+The [executed notebook](assignment2_solution.ipynb) reports validation AUC 0.806 across 72 held-out games.
+The tactical agent with the revised deck won 24/40 development matches and 47/100 fresh matches.
+The learned search won 55/100 fresh matches. All five 95% Wilson intervals included 50%.
+The packaged agent is the development winner. CABT shuffles independently, so later runs may select a different agent.
 
 ## Notes
 
