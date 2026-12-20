@@ -12,6 +12,8 @@
 
 **Assignment 1 at submission:** μ = **419.9** (13 Nov 2026, 22:29 TRT; started at 600.0, leaderboard #1 ≈ 1,589). Submission 1: heuristic baseline + sample deck, screenshot in `submissions/assignment1_score.png`. The same submission showed **347.6** on 20 December 2026. Ladder ratings change as new games are played.
 
+**Assignment 2 on Kaggle (20 December 2026).** Kaggle marked the tactical policy with the revised deck as **Complete** and displayed **600.0** [in the submission screenshot](submissions/assignment2_score.jpg). This is the starting rating. It can change as matches are played, so the initial score alone does not establish an improvement over Assignment 1.
+
 ## The problem in one paragraph
 
 This is a *simulation* competition. We submit an agent that plays the Pokémon Trading Card Game in the official `cabt`
