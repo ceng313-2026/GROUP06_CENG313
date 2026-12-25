@@ -100,6 +100,13 @@ The tactical agent with the revised deck won 24/40 development matches and 47/10
 The learned search won 55/100 fresh matches. All five 95% Wilson intervals included 50%.
 The packaged agent is the development winner. CABT shuffles independently, so later runs may select a different agent.
 
+### Supporting analyses
+
+Both notebooks use aggregate counts from the saved 20 December run. Open them in Jupyter and run all cells independently of CABT. Rerunning the main experiment does not overwrite these counts.
+
+- [Opening hands](analyses/opening.ipynb) uses [deck counts](analyses/deck_counts.csv) to check exact probabilities against 30,000 simulated hands per deck. The revised deck lowered the redraw risk by 11.22 percentage points.
+- [Win-rate differences](analyses/comparison.ipynb) uses [held-out match counts](analyses/test_matches.csv) to compare four alternatives with Baseline. All four 95% Newcombe intervals include zero.
+
 ## Notes
 
 * The simulator seeds itself from hardware entropy, so simulated numbers change slightly between runs; we always report
