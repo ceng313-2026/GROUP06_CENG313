@@ -1,0 +1,6 @@
+configuration,matches,wins,draws,losses
+Baseline,100,48,0,52
+Tactical only,100,48,0,52
+Deck only,100,47,0,53
+Search,100,55,0,45
+Tactical + deck,100,47,0,53
